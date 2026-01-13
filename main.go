@@ -116,6 +116,9 @@ func runBenchmarks(dbTypes []DBType, runInsert, runUpdate bool) {
 			continue
 		}
 
+		// ウォームアップ実行
+		WarmupDB(db, recordCount)
+
 		fmt.Printf("Running: %s (%d件 x 5回)...\n", GetDBTypeName(dbType), recordCount)
 
 		var insertStats, updateStats []BenchmarkStats

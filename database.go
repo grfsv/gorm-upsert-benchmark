@@ -43,6 +43,7 @@ func DefaultConfig() DBConfig {
 func ConnectDB(dbType DBType, config DBConfig) (*gorm.DB, error) {
 	gormConfig := &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
+		PrepareStmt: false,
 	}
 
 	var db *gorm.DB

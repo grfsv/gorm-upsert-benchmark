@@ -10,6 +10,14 @@ import (
 
 const iterations = 5 // ベンチマーク実行回数
 
+// WarmupDB はDBとコネクションをウォームアップする
+func WarmupDB(db *gorm.DB, count int) {
+	users := GenerateUsers(count, 0)
+	db.Create(&users)
+	db.Model(&User{}).Where("id = ?", 1).Updates(User{Name: "warmup"})
+	CleanupTable(db)
+}
+
 // BenchmarkType はベンチマークの種類
 type BenchmarkType string
 
@@ -112,16 +120,25 @@ func runInsertBenchmarkOnce(db *gorm.DB, benchType BenchmarkType, count int) Ben
 }
 
 // RunInsertBenchmarks は新規追加のベンチマークを5回実行して統計を返す
+// インターリーブ実行により実行順序の影響を均等化
 func RunInsertBenchmarks(db *gorm.DB, count int) []BenchmarkStats {
 	benchTypes := []BenchmarkType{BenchInsert, BenchInsertOnConf, BenchInsertSave}
-	stats := make([]BenchmarkStats, len(benchTypes))
+	results := make(map[BenchmarkType][]BenchmarkResult)
+	for _, bt := range benchTypes {
+		results[bt] = make([]BenchmarkResult, 0, iterations)
+	}
 
-	for i, benchType := range benchTypes {
-		results := make([]BenchmarkResult, iterations)
-		for j := 0; j < iterations; j++ {
-			results[j] = runInsertBenchmarkOnce(db, benchType, count)
+	// インターリーブ実行: 各イテレーションで全タイプを順に実行
+	for range iterations {
+		for _, benchType := range benchTypes {
+			result := runInsertBenchmarkOnce(db, benchType, count)
+			results[benchType] = append(results[benchType], result)
 		}
-		stats[i] = CalculateStats(results)
+	}
+
+	stats := make([]BenchmarkStats, len(benchTypes))
+	for i, benchType := range benchTypes {
+		stats[i] = CalculateStats(results[benchType])
 	}
 
 	return stats
@@ -171,16 +188,25 @@ func runUpdateBenchmarkOnce(db *gorm.DB, benchType BenchmarkType, count int) Ben
 }
 
 // RunUpdateBenchmarks は更新のベンチマークを5回実行して統計を返す
+// インターリーブ実行により実行順序の影響を均等化
 func RunUpdateBenchmarks(db *gorm.DB, count int) []BenchmarkStats {
 	benchTypes := []BenchmarkType{BenchUpdateUpdates, BenchUpdateOnConf, BenchUpdateSave}
-	stats := make([]BenchmarkStats, len(benchTypes))
+	results := make(map[BenchmarkType][]BenchmarkResult)
+	for _, bt := range benchTypes {
+		results[bt] = make([]BenchmarkResult, 0, iterations)
+	}
 
-	for i, benchType := range benchTypes {
-		results := make([]BenchmarkResult, iterations)
-		for j := 0; j < iterations; j++ {
-			results[j] = runUpdateBenchmarkOnce(db, benchType, count)
+	// インターリーブ実行: 各イテレーションで全タイプを順に実行
+	for range iterations {
+		for _, benchType := range benchTypes {
+			result := runUpdateBenchmarkOnce(db, benchType, count)
+			results[benchType] = append(results[benchType], result)
 		}
-		stats[i] = CalculateStats(results)
+	}
+
+	stats := make([]BenchmarkStats, len(benchTypes))
+	for i, benchType := range benchTypes {
+		stats[i] = CalculateStats(results[benchType])
 	}
 
 	return stats
