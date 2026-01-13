@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"time"
 
 	"gorm.io/gorm"
@@ -15,9 +16,10 @@ type BenchmarkType string
 const (
 	BenchInsert        BenchmarkType = "Create"
 	BenchInsertOnConf  BenchmarkType = "Create + OnConflict"
+	BenchInsertSave    BenchmarkType = "Save (Insert)"
 	BenchUpdateUpdates BenchmarkType = "Updates"
 	BenchUpdateOnConf  BenchmarkType = "Upsert (OnConflict)"
-	BenchUpdateSave    BenchmarkType = "Save (Legacy)"
+	BenchUpdateSave    BenchmarkType = "Save (Update)"
 )
 
 // BenchmarkResult はベンチマーク結果
@@ -56,6 +58,8 @@ func generateSQL(db *gorm.DB, benchType BenchmarkType) string {
 		stmt = dryRun.Create(&user)
 	case BenchInsertOnConf:
 		stmt = dryRun.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "email"}}, DoNothing: true}).Create(&user)
+	case BenchInsertSave:
+		stmt = dryRun.Save(&user)
 	case BenchUpdateUpdates:
 		stmt = dryRun.Model(&User{}).Where("id = ?", updatedUser.ID).Updates(updatedUser)
 	case BenchUpdateOnConf:
@@ -78,7 +82,7 @@ func runInsertBenchmarkOnce(db *gorm.DB, benchType BenchmarkType, count int) Ben
 			func() { CleanupTable(db); users = GenerateUsers(count, 0) },
 			func() {
 				for _, u := range users {
-					db.Create(&u)
+					gorm.G[User](db).Create(context.Background(), &u)
 				}
 			},
 		)
@@ -87,7 +91,19 @@ func runInsertBenchmarkOnce(db *gorm.DB, benchType BenchmarkType, count int) Ben
 			func() { CleanupTable(db); users = GenerateUsers(count, 0) },
 			func() {
 				for _, u := range users {
-					db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "email"}}, DoNothing: true}).Create(&u)
+					gorm.G[User](db, clause.OnConflict{
+						Columns:   []clause.Column{{Name: "email"}, {Name: "id"}},
+						DoNothing: true,
+					}).Create(context.Background(), &u)
+				}
+			},
+		)
+	case BenchInsertSave:
+		return runBenchmark(db, BenchInsertSave, count,
+			func() { CleanupTable(db); users = GenerateUsers(count, 0) },
+			func() {
+				for _, u := range users {
+					db.Save(&u)
 				}
 			},
 		)
@@ -97,7 +113,7 @@ func runInsertBenchmarkOnce(db *gorm.DB, benchType BenchmarkType, count int) Ben
 
 // RunInsertBenchmarks は新規追加のベンチマークを5回実行して統計を返す
 func RunInsertBenchmarks(db *gorm.DB, count int) []BenchmarkStats {
-	benchTypes := []BenchmarkType{BenchInsert, BenchInsertOnConf}
+	benchTypes := []BenchmarkType{BenchInsert, BenchInsertOnConf, BenchInsertSave}
 	stats := make([]BenchmarkStats, len(benchTypes))
 
 	for i, benchType := range benchTypes {
@@ -127,7 +143,7 @@ func runUpdateBenchmarkOnce(db *gorm.DB, benchType BenchmarkType, count int) Ben
 		return runBenchmark(db, BenchUpdateUpdates, count, setupWithData,
 			func() {
 				for _, u := range updatedUsers {
-					db.Model(&User{}).Where("id = ?", u.ID).Updates(u)
+					gorm.G[User](db).Where("id = ?", u.ID).Updates(context.Background(), u)
 				}
 			},
 		)
@@ -135,7 +151,10 @@ func runUpdateBenchmarkOnce(db *gorm.DB, benchType BenchmarkType, count int) Ben
 		return runBenchmark(db, BenchUpdateOnConf, count, setupWithData,
 			func() {
 				for _, u := range updatedUsers {
-					db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "email"}}, UpdateAll: true}).Create(&u)
+					gorm.G[User](db, clause.OnConflict{
+						Columns:   []clause.Column{{Name: "email"}, {Name: "id"}},
+						UpdateAll: true,
+					}).Create(context.Background(), &u)
 				}
 			},
 		)
